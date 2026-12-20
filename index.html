@@ -4844,6 +4844,7 @@ function modal(w,h,title){
 }
 function help(){
  const {x,y}=modal(932,662,'Player guide')
+ if(canShowTips())button(x+493,y+23,151,44,'Quick tips',showTips,'dark','help',15)
  button(x+658,y+23,165,44,'Tutorial',openTutorial,'dark','next',15)
  const tabs=['Aiming','Scoring','Strategy','Controls']
  for(let j=0;j<4;j++)button(x+32+j*220,y+106,207,42,tabs[j],()=>helpPage=j,helpPage===j?'active':'dark')
@@ -4919,6 +4920,105 @@ function drawSheet(){
   const confirm=launchTee?()=>{closeSheet();launchTee=false;doSwing()}:startGame
   button(x+271,y+207,244,52,launchTee?'Tee off':'Start new round',confirm,'gold','next')
  }
+}
+
+// Short, live prompts on the course. Only dismissal is remembered, separately
+// from the shot, the round save and the standalone practice lessons below.
+const quickTips=[
+ ['club','Pick a club','Use the driver for long shots, an iron','for midrange and a wedge up close.'],
+ ['aim','Aim for the fairway','Drag to aim the landing ring.','The red arrow shows wind direction.'],
+ ['power','Set your power','Drag down for a shorter shot.','The ring still shows a full swing.'],
+ ['cards','Play a card or swing','The number on a card is its Focus cost.','Click a card for a boost or just hit Swing.']
+]
+let tipStep=-1
+const canShowTips=()=>view==='game'&&G&&!familyIntro&&!transfer&&canAim()
+const showingTips=()=>tipStep>=0&&!overlay&&canShowTips()&&!walking()
+function showTips(){
+ overlay='';backPage='';dragging='';focusIndex=-1
+ interruptRide();tipStep=0;dirty=true
+}
+function finishTips(){
+ if(tipStep<0)return
+ tipStep=-1;focusIndex=-1;dirty=true
+ writeLocal(SAVE+'.quickTips',true)
+}
+function nextTip(){
+ if(tipStep===quickTips.length-1)return finishTips()
+ tipStep++;focusIndex=-1;dirty=true
+}
+function triedControl(name){
+ if(showingTips()&&quickTips[tipStep][0]===name)nextTip()
+}
+function tipStatus(){
+ const [,title,a,b]=quickTips[tipStep]
+ return 'Tip '+(tipStep+1)+' of '+quickTips.length+'. '+title+'. '+a+' '+b+' Enter to continue. Escape to skip.'
+}
+function drawTips(){
+ if(!showingTips()||hoverCard||dragging)return
+ const [key,title,a,b]=quickTips[tipStep],last=tipStep===quickTips.length-1
+ const w=348,h=148
+ let x=304,y=topH+137,side='left',pointer=y+40
+ function highlight(x,y,w,h){
+  box(x-4,y-4,w+8,h+8,null,5,'#0b1c3299',5)
+  box(x-4,y-4,w+8,h+8,null,5,gold,2.5)
+ }
+ if(key==='club'){
+  const first=hits.find(q=>q.name===CLUBS[0].name)
+  highlight(first.x,first.y,first.w,first.h*3)
+  // On a tall screen give the landing ring space above this box.
+  const st=C.preview(shotInput()),pt=toScreen(st.center,camera)
+  if(pt.x-st.radius*camera.z<x+w)y=clamp(pt.y+st.radius*camera.z+12,y,first.y+first.h*2)
+  pointer=clamp(first.y+first.h*1.5,y+22,y+h-22)
+ }else if(key==='aim'){
+  const st=C.preview(shotInput()),pt=toScreen(st.center,camera),r=st.radius*camera.z+7
+  dot(W-213,topH+76,69,null,gold,2.5)
+  side=''
+  if(inside(8,topH+r,W-16,aimBottom()-topH-2*r,pt)){
+   dot(pt.x,pt.y,r,null,gold,2.5)
+   if(pt.x-r>=x+w+18){
+    x=min(pt.x-r-w-18,W-296-w);y=clamp(pt.y-51,topH+10,aimBottom()-h-15)
+    side='right';pointer=clamp(pt.y,y+18,y+h-18)
+   }else{
+    const above=pt.y+r+h+30>aimBottom()
+    y=clamp(above?pt.y-r-18-h:pt.y+r+18,topH+10,aimBottom()-h-10)
+    x=clamp(pt.x-w+64,296,W-w-296)
+    pointer=clamp(pt.x,x+20,x+w-20);side=above?'bottom':'top'
+   }
+  }
+ }else if(key==='power'){
+  const t=powerTrack()
+  highlight(t.x-27,t.y-46,54,t.span+65)
+  x=t.x+50;y=topH+277;pointer=y+43
+ }else{
+  const cards=hits.filter(q=>q.type==='card'),swing=hits.find(q=>q.name==='Swing')
+  const first=cards[0],end=cards.at(-1)
+  if(first)highlight(first.x,first.y,end.x+end.w-first.x,first.h)
+  if(swing)highlight(swing.x,swing.y,swing.w,swing.h)
+  // A Mulligan can be drawn before the player has a shot to undo.
+  const example=cards.find(q=>canUse(q.data.id))
+  const at=example?example.x+example.w/2:handBounds().left+w/2
+  x=clamp(at-w*.35,95,289)
+  y=handBounds().y-h-22;side=example?'bottom':''
+  pointer=clamp(at,x+24,x+w-24)
+ }
+ group(()=>{shadow('#06132780',16,5);box(x,y,w,h,deep,6)})
+ box(x,y,w,h,deep,6,gold,2)
+ if(side){
+  const across=side==='left'||side==='right',dir=side==='left'||side==='top'?-1:1
+  const u=across?(dir<0?x:x+w):pointer,v=across?pointer:(dir<0?y:y+h)
+  const point=(d,l)=>across?[u+d*dir,v+l]:[u+l,v+d*dir]
+  path([point(0,-10),point(13,0),point(0,10)],null,0,gold)
+ }
+ // Absorb taps on the panel so they can never change the aiming line.
+ hit(x,y,w,h,nextTip,'Next tip')
+ crest(x+29,y+27,.58)
+ headline(title,x+54,y+27,24,paper,'left',w-130)
+ right((tipStep+1)+' / '+quickTips.length,x+w-17,y+27,16,gold,700,numbers)
+ label(a,x+17,y+61,17,cream,500,'left',sans,w-34)
+ label(b,x+17,y+83,17,cream,500,'left',sans,w-34)
+ if(!last)button(x+9,y+101,92,38,'Skip tips',finishTips,'clear','',15)
+ if(tipStep)button(x+w-214,y+101,77,38,'Back',()=>{tipStep--;focusIndex=-1;dirty=true},'dark','',15)
+ button(x+w-127,y+101,114,38,last?'Got it':'Next',nextTip,'gold',last?'':'next',15)
 }
 
 // The tutorial has a separate lie, deck, clock and result. It never enters
@@ -7224,7 +7324,7 @@ function selectRoute(earlier=false){
  for(let key of Object.keys(cache))if(key.startsWith('demo-land'))delete cache[key]
 }
 function resetTransient(){
- endIntro();teeReveal=0;launchTee=false;selectRoute()
+ endIntro();teeReveal=0;launchTee=false;tipStep=-1;selectRoute()
  party=null;heads.clear();lesson=null;transfer=null;hudFrame=null;resetCamera();waiting=0;elapsed=0;talk=[];talkMs=0;noticeTime=0;lastCam=null;camera=null;resultSource=null;oddsCache={};aiReady=false;cacheLand=null;ride=null;overlay='';backPage='';dragging='';events=[];hoverCard=null;focusIndex=-1
 }
 const dialogueMs=6000
@@ -7278,6 +7378,7 @@ function prepareRound(options,opening=false){
  if(opening){
   // The last scene already walked the group onto the first tee.
   ride=null
+  if(!readLocal(SAVE+'.quickTips'))tipStep=0
   unlock(false)
   beginIntro()
  }else skipOpening()
@@ -7347,7 +7448,7 @@ function checkCenter(){
   releasePin();feedback('That curve or hop needs more room. Aim by hand.',3000)
  }
 }
-function swap(i){if(canAim()){releasePin();G.club=i;resetCamera();persist();dirty=true}}
+function swap(i){if(canAim()){releasePin();G.club=i;resetCamera();triedControl('club');persist();dirty=true}}
 function play(j){
  if(G.phase!=='aim'||person().cpu)return
  const id=cardDeck().hand[j],ret=cardDeck().returning
@@ -7364,7 +7465,7 @@ function undoCard(){if(!person().cpu){unplay();noticeTime=0;checkCenter();syncEv
 function doSwing(){
  if(!canAim()||transfer)return
  if(launchTee&&saved){openSheet('overwrite');return}
- launchTee=false
+ finishTips();launchTee=false
  if(openingTalk())skipOpening()
  interruptRide()
  lastCam={base:fitCamera()}
@@ -7507,6 +7608,7 @@ function render(){
   if(['score','final'].includes(G.phase))scoreBoard()
   else gameView()
   speech()
+  drawTips()
   if(teeReveal)group(()=>{ctx.globalAlpha=smooth(teeReveal/420);box(0,0,W,fieldBottom(),deep)})
  }
  if(overlay){
@@ -7526,6 +7628,7 @@ function render(){
   let mid=onCourse()?playLane().cx:W/2,y=onCourse()?aimBottom()-94:120
   ctx.font='bold 15px '+sans
   let w=min(onCourse()?playLane().width-25:542,ctx.measureText(notice).width+42)
+  if(showingTips()&&quickTips[tipStep][0]==='cards')y=aimBottom()-215
   box(mid-w/2,y,w,41,deep,1,rule)
   center(notice,mid,y+21,15,cream,700,sans,w-24)
  }
@@ -7560,6 +7663,11 @@ function keyboard(e){
   let q=hits[focusIndex];if(q)activate(q,{x:q.x+q.w/2,y:q.y+q.h/2});dragging='';return
  }
  if(familyIntro)return introKey(e,k)
+ if(showingTips()&&(k==='escape'||k==='enter')){
+  e.preventDefault()
+  if(!e.repeat){if(k==='escape')finishTips();else nextTip()}
+  return
+ }
  if(overlay==='tutorial'){
   if(k==='escape'||k==='t')endTutorial()
   else if(k==='arrowleft'){e.preventDefault();selectLesson(lesson.page-1)}
@@ -7613,6 +7721,8 @@ function keyboard(e){
  if(k==='arrowup'||k==='arrowdown'){fullHole=false;scout=clamp(scout+(k==='arrowup'?.13:-.13),-1,5)}
  if(k==='arrowleft'||k==='arrowright')G.aim=offset(G.from,heading(G.from,G.aim)+(k==='arrowleft'?-1:1)*(e.shiftKey?.002:.013),120)
  if(k==='a'||k==='d')G.strength=clamp(G.strength+(k==='a'?-1:1)*(e.shiftKey?.003:.018),.0125,1)
+ if(k==='arrowleft'||k==='arrowright')triedControl('aim')
+ if(k==='a'||k==='d')triedControl('power')
  persist()
 }
 
@@ -7673,7 +7783,10 @@ function wire(){
  })
  const up=e=>{
   if(pointer!==e.pointerId)return
-  if(dragging){dragging='';if(!overlay&&G)persist()}
+  if(dragging){
+   const action=dragging;dragging=''
+   if(!overlay&&G){if(e.type!=='pointercancel')triedControl(action);persist()}
+  }
   pointer=null;dirty=true
  }
  game.addEventListener('pointerup',up);game.addEventListener('pointercancel',up)
@@ -7691,7 +7804,7 @@ function drawNow(){
  if(playHeight()!==topH+courseH+deckH)resize()
  dirty=false
  ctx.save();render();ctx.restore()
- const title=familyIntro?carStatus():overlay|| (view==='game'?('Hole '+C.map.id+' · '+sameName(who())+' · '+G.phase):view==='home'?'Choose your golfer':'Set up your round')
+ const title=familyIntro?carStatus():showingTips()?tipStatus():overlay|| (view==='game'?('Hole '+C.map.id+' · '+sameName(who())+' · '+G.phase):view==='home'?'Choose your golfer':'Set up your round')
  if(statusText.textContent!==title)statusText.textContent=title
  lastFrame=start
 }
