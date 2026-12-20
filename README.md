@@ -12,8 +12,10 @@ Dad unwraps his gift, Casey takes charge of navigation, and the four of you head
 
 You start as Dad or the last golfer you picked. The other three golfers play automatically. Choose **Clubhouse** before your first swing to change golfers or set up a different game. If you have a saved round in this browser, **Resume** takes you back to it.
 
-- Choose a club, drag to aim, and adjust the power meter on the left.
-- Play cards from your hand, then click **Swing** or press **Space**.
-- Press **T** for the tutorial or **H** for the controls.
+Four short tips appear on your first visit. Try the highlighted controls or click **Next**. **Skip tips** takes you straight to play.
+
+- To replay the tips on your turn, press **H** and choose **Quick tips**.
+- For the full tutorial, press **T**.
+- When you’re ready to hit, click **Swing** or press **Space**.
 
 To keep playing a saved round, reopen the same extracted file in the same browser with local storage enabled.
