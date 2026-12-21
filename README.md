@@ -19,3 +19,9 @@ Four short tips appear on your first visit. Try the highlighted controls or clic
 - When you’re ready to hit, click **Swing** or press **Space**.
 
 To keep playing a saved round, reopen the same extracted file in the same browser with local storage enabled.
+
+## After the last hole
+
+Choose **Final results** to see the round awards. **Edit greeting** lets you add a message to the Christmas scorecard. Choose **Download card** to save a PNG with the golfers’ portraits, hole-by-hole scores and awards.
+
+Select **Drive home** to see what the boys have to say about the result. You can pause with **Space** or return to the results with **Esc**. The scorecard and the replay stay available until you leave the results screen.
