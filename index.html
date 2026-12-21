@@ -46,7 +46,7 @@ const FAMILY=[
  {name:'Dad',color:'#ba2e27',shade:'#7c171a',light:'#ff7860',perk:'Dialed In',detail:'10% less spread with every club.',ht:1},
  {name:'Casey',color:'#1f5eb3',shade:'#15336a',light:'#7ab9ff',perk:'Butter Putter',detail:'One putt from up to 15 feet instead of 10.',ht:1},
  {name:'Reid',color:'#178453',shade:'#065738',light:'#5ee2a4',perk:'Clean and Place',detail:'Full distance and normal spread in rough and sand.',ht:.96},
- {name:'Jay',color:'#df327d',shade:'#94154f',light:'#ff91bd',perk:'Big Stick',detail:'10% longer drives. Starts par 3s with a driver.',ht:1}
+ {name:'Jay',color:'#df327d',shade:'#94154f',light:'#ff91bd',perk:'Big Stick',driveBonus:15,get detail(){return this.driveBonus+'% longer drives. Starts par 3s with a driver.'},ht:1}
 ]
 const CLUBS=[{name:'Driver',carry:200,spread:36,apex:37,roll:13},{name:'Iron',carry:140,spread:26.4,apex:30,roll:7.5},{name:'Wedge',carry:70,spread:14.4,apex:23,roll:3.4}]
 const CARDS=[
@@ -547,8 +547,9 @@ function boardPos(o,t,st){
  function stats(o){
   let {from=tee,club=0,who=0,aim=pin,strength=1,fx=effects([]),wind={x:0,y:0},caddie=0,strokes=0,style=0}=o
   const l=lie(from),pen=who===2?0:l==='Sand'?.4:l==='Rough'&&!fx.rough?.2:0,k=CLUBS[club]
-  const normal=k.carry*(1+fx.power)*[1,1,.88,1.2][caddie],boost=who===3&&club===0?1.1:1
-  const range=normal*boost*(1-pen)*(fx.warmed?1.3:1)
+  const normal=k.carry*(1+fx.power)*[1,1,.88,1.2][caddie]
+  const driveBonus=club===0?FAMILY[who]?.driveBonus:0
+  const range=(driveBonus?normal*(100+driveBonus)/100:normal)*(1-pen)*(fx.warmed?1.3:1)
   const lock=o.pinAim&&club===2?pinLine(from,range,fx):null
   if(lock)strength=lock.strength
   const travel=range*strength
@@ -4978,11 +4979,11 @@ function clubList(x,y,span,busy){
   if(cur)box(x,py,5,h-1,red)
   if(!cur)dot(x+23,py+22,13,cream)
   clubIcon(i,x+23,py+22,.67)
-  const bigStick=i===0&&who()===3
+  const bigStick=i===0&&FAMILY[who()].driveBonus
   const mid=py+(bigStick?16:23)
   label(CLUBS[i].name,x+44,mid,15.5,cur?ink:paper,700)
   right(round(v.range)+' yd',x+span-11,mid,15,cur?ink:cream,700,numbers)
-  if(bigStick)label(CLUBS[i].carry+' yd   ·   Big Stick +10%',x+44,py+34,11.2,cur?slate:pale,600)
+  if(bigStick)label(CLUBS[i].carry+' yd   ·   Big Stick +'+bigStick+'%',x+44,py+34,11.2,cur?slate:pale,600)
  }
 }
 function shotPanel(){
@@ -6471,7 +6472,7 @@ function demoFamily(x,y){
   clip(x+15,v,96,105,2,()=>{box(x+15,v,96,105,f.color);portrait(i,x+64,v+220,218)})
   headline(f.name,x+130,v+27,26)
   right(f.perk,x+457,v+28,15,gold,700)
-  wrap(['Every shot has 10% less spread.','One putt from up to 15 feet.','No penalties from rough or bunkers.','Drives travel 10% farther, even on a par 3.'][i],x+130,v+58,315,16,20,pale,500)
+  wrap(['Every shot has 10% less spread.','One putt from up to 15 feet.','No penalties from rough or bunkers.','Drives travel '+f.driveBonus+'% farther, even on a par 3.'][i],x+130,v+58,315,16,20,pale,500)
  }
 }
 function tutorial(){
