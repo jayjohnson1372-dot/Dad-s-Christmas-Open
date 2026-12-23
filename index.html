@@ -55,7 +55,7 @@ const CARDS=[
  ['Shortcut',1,'Ignore rough penalties.','Rough Penalties'],['Gimme',1,'Double your one-putt radius for this shot.'],['Bounce Shot',1,'+1 Hop.','Hop'],
  ['Grip and Rip',2,'+30% distance. +5% spread.'],['Road Soda',0,'+1 Focus. Exile.','Exile'],['Butter Hands',3,'−50% spread.'],['Mulligan',2,'Re-do your last shot with your current hand.']
 ]
-const KEYWORDS={Hop:'When the ball lands on any surface, it jumps forward 20 yards.',Exile:'Removed from your deck for this hole.',Scramble:'Launch both balls together. Pick the one you want to play.','Rough Penalties':'Hitting from the rough costs 20% distance and adds 20% spread.'}
+const KEYWORDS={Hop:'When the ball lands on any surface, it jumps forward 20 yards.',Exile:'Removed from your deck for this hole.',Scramble:'Both land on the green? Keep the closer ball automatically. Otherwise, choose either ball.','Rough Penalties':'Hitting from the rough costs 20% distance and adds 20% spread.'}
 const DECK=[1,1,1,1,2,2,2,2,3,4,5,6,7,8,9,10,11,12,13,14]
 function effects(ids,warmed=false){
  const v={power:0,reduce:0,warmed,warmNext:false,hops:0,echo:0,rough:false,extraSpread:0,gimme:1}
@@ -76,11 +76,38 @@ function effects(ids,warmed=false){
 function puttLimit(who,f){return 10*(who===1?1.5:1)*f.gimme}
 function autoPutts(d,limit){return d<=cupRadius?0:d*3<=limit+1e-7?1:2}
 const lies=['Rough','Fairway','Green','Tee','Fringe','Water','Beyond','Path','Sand','Sand','Bridge']
-const cupRadius=.95,hopYards=20,hopApex=3,skipTime=.4
+const cupScale=.8,cupRadius=.95*cupScale,hopYards=20,hopApex=3,skipTime=.4
+// Multipliers of the club's stock fairway roll. Each ball gets one draw
+// per surface, so contact with the same grass never jitters from cell to cell.
+const rollRanges={
+ Green:[1.30,1.70],Fairway:[.85,1.15],Fringe:[.64,.84],Rough:[.28,.52],
+ Tee:[.85,1.15],Path:[.85,1.15],Bridge:[.85,1.15]
+}
+function sampleRolls(random){
+ const rolls={}
+ for(const turf in rollRanges){
+  const [lo,hi]=rollRanges[turf]
+  rolls[turf]=lerp(lo,hi,random())
+ }
+ return rolls
+}
+const stockRolls=sampleRolls(()=>.5)
+// Cover each range evenly in wind-free odds, CPU planning and awards.
+// These samples never consume the player's random sequence.
+function makeRollTrials(n){
+ const samples=seq(n).map(()=>({})),rand=prng({seed:4371})
+ for(const turf in rollRanges){
+  const [lo,hi]=rollRanges[turf]
+  const order=shuffle(seq(n),rand)
+  order.forEach((j,i)=>samples[i][turf]=lerp(lo,hi,(j+.5)/n))
+ }
+ return samples
+}
 const landCache=new Map()
 // Keep the quantiles fixed for comparisons, and change their distances
 // with power. At full power this puts nine of twenty inside half-radius.
 const spiral=seq(20).map(i=>[(i+.5)/20,cos(i*2.399963229728653),sin(i*2.399963229728653)])
+const rollTrials=makeRollTrials(spiral.length)
 const fullDisk=spiral.map(([u,x,y])=>{let r=spreadRadius(u);return [x*r,y*r]})
 function sampleDisk(power=1){
  if(power===1)return fullDisk
@@ -603,7 +630,7 @@ function pointOnArc(arc,t){
 
  // D measures the ball's remaining energy in yards of fairway roll.
 // Spend it a turf cell at a time so a ball can run onto or off a green.
-function rollTrack(a,b,cup){
+function rollTrack(a,b,cup,rolls){
  const D=dist(a,b)
  if(D<1e-7)return {to:b,pace:0}
  const dx=(b.x-a.x)/D,dy=(b.y-a.y)/D
@@ -612,17 +639,17 @@ function rollTrack(a,b,cup){
  while(remaining>1e-8){
   const turf=lie(at(length),true)
   if(turf==='Sand'||turf==='Water'||turf==='Beyond')break
-  const drag=turf==='Green'?2/3:turf==='Rough'?2.5:turf==='Fringe'?1.35:1
-  const step=min(.25,remaining/drag)
+  const rate=rolls[turf]??1
+  const step=min(.25,remaining*rate)
   length+=step
-  remaining-=step*drag
+  remaining-=step/rate
  }
  // Check the entire run, including the extra distance on fast grass.
  const near=clamp((cup.x-a.x)*dx+(cup.y-a.y)*dy,0,length)
  const stop=length>0&&dist(cup,at(near))<=cupRadius?near/length:1
  return {to:Math.abs(length-D)<1e-7?b:at(length),pace:sqrt(length/D),stop}
 }
-function landing(st,u,v,practiceCup=null){
+function landing(st,u,v,practiceCup=null,rolls=st.rolls||stockRolls){
  const targetCup=practiceCup||pin
  const end={x:st.goal.x+u*st.radius,y:st.goal.y+v*st.radius}
  const dir=arrivalHeading(st),roll=min(st.roll||0,dist(st.from,end)*.18)
@@ -653,7 +680,7 @@ function landing(st,u,v,practiceCup=null){
  }
  for(;;){
   const peak=phase==='flight'?st.peak:phase==='roll'?0:phase==='rebound'?bounce.lift:phase==='pavement'?pathLift:hopApex
-  const run=phase==='roll'?rollTrack(start,point,targetCup):null
+  const run=phase==='roll'?rollTrack(start,point,targetCup,rolls):null
   if(run)point=run.to
   const arc=flightArc(start,point,peak,phase==='flight'?st.bend:straight)
   arc.phase=phase
@@ -732,13 +759,17 @@ function landing(st,u,v,practiceCup=null){
  function odds(o,n=1440){
   const st=preview(o),t={}
   for(let j=0;j<n;j++){
-   let [u,v]=spreadPoint((j+.5)/n,j*2.399963229728653,st.strength),out=landing(st,u,v)
+   let [u,v]=spreadPoint((j+.5)/n,j*2.399963229728653,st.strength),out=landing(st,u,v,null,rollTrials[j%rollTrials.length])
    let l=out.ob?'OB':isBuilding(out.block)?'Building':out.block>=0?'Tree':out.putts||out.holed?'Green':out.label==='Sand'?'Sand':out.label==='Rough'?'Rough':'Fairway'
    t[l]=(t[l]||0)+1
   }
   return Object.entries(t).sort((a,b)=>b[1]-a[1]).map(([l,k])=>[l,round(k*100/n)])
  }
- function shot(o,u=0,v=0){const setup=stats(o);return {setup,outcome:landing(setup,u,v)}}
+ function shot(o,u=0,v=0,random=Math.random){
+  const setup=stats(o)
+  setup.rolls=sampleRolls(random)
+  return {setup,outcome:landing(setup,u,v)}
+ }
  const result={map,tee,pin,trees,buildings:buildings.structures,estateTrees:forest.trees,clubTrees:forest.garden,geo,lanes,lie,stats,preview,landing,shot,odds,boardPos,legDuration,pointOnArc,airPoint,plan:planRival}
  if(landCache.size>17)landCache.delete(landCache.keys().next().value)
  landCache.set(number,result)
@@ -765,7 +796,7 @@ function landing(st,u,v,practiceCup=null){
    if(mid.ob||mid.block>=0&&dist(mid.q,from)<2)return
    let scores=[],bad=0,safe=0,recoveries=0,treesHit=0
    for(let [x,y] of sampleDisk(st.strength)){
-    let t=x||y?landing(st,x,y):mid
+    let t=x||y?landing(st,x,y,null,rollTrials[scores.length]):mid
     if(t.ob)bad++
     if(t.block>=0)treesHit++
     if(!t.ob&&t.block<0&&(t.label==='Rough'||t.label==='Sand'))recoveries++
@@ -1074,7 +1105,7 @@ function miracleChance(t){
  let asClose=0
  for(let i=0;i<96;i++){
   const [u,v]=spreadPoint((i+.5)/96,i*2.399963229728653,s.strength)
-  const trial=C.landing(s,u,v)
+  const trial=C.landing(s,u,v,null,rollTrials[i%rollTrials.length])
   if(trial.holed||trial.putts&&dist(trial.final,C.pin)<=limit)asClose++
  }
  return asClose
@@ -1245,7 +1276,7 @@ function swing(){
  const o=shotInput(),st=C.stats(o),rand=prng(G)
  if(who()===3&&!G.club&&C.map.par===3&&!G.strokes)dialogue(0,0)
  G.pending=seq(st.echo+1).map(i=>{
-  const a=rand()*TAU,[x,y]=spreadPoint(rand(),a,st.strength),t=C.shot(o,x,y)
+  const a=rand()*TAU,[x,y]=spreadPoint(rand(),a,st.strength),t=C.shot(o,x,y,rand)
   return {...t,who:who(),num:i+1,aim:G.aim,paired:o.fx.echo>0&&i<=o.fx.echo}
  })
  G.animIndex=0;G.phase='swing';G.unplay=[]
@@ -1259,12 +1290,22 @@ function simultaneousBalls(){
  return min(G.pending.length,1+extras)
 }
 function currentFlights(){return G.pending.slice(G.animIndex,G.animIndex+simultaneousBalls())}
+// Compare resting positions on this hole, even if both balls earn the same
+// number of putts. A Second drive without the card still offers a choice.
+function closestScramble(list){
+ if(!list.some(cardBall))return null
+ const onGreen=list.filter(t=>t.outcome.putts>0)
+ if(onGreen.length<2)return null
+ return onGreen.reduce((best,t)=>dist(t.outcome.final,C.pin)<dist(best.outcome.final,C.pin)?t:best)
+}
 function flightDone(){
  if(G.phase!=='swing')return
  const batch=currentFlights(),winner=batch.find(t=>t.outcome.holed)
  if(winner)return commitShot(winner)
  const next=G.animIndex+batch.length
  if(next<G.pending.length){G.animIndex=next;events.push({type:'extra'});return}
+ const closest=closestScramble(G.pending)
+ if(closest)return commitShot(closest)
  G.choices=G.pending.slice()
  if(G.choices.length>1&&!person().cpu){G.phase='choose';return}
  let best=G.choices.reduce((a,b)=>expected(a.outcome,C.pin,C.lie,a.who,C.map.g[2]*C.map.scale)<expected(b.outcome,C.pin,C.lie,b.who,C.map.g[2]*C.map.scale)?a:b)
@@ -3051,10 +3092,13 @@ function flag(x,y,size=1,wind=null,number=0,stickOnly=false){
   const pole=number?55:44
   if(!stickOnly){
    line(1,0,17,6,'#17311e45',2.4)
-   oval(0,.2,7.05,3.65,'#f6f2d7','#45722c',1)
-   oval(0,.05,5.8,2.5,'#111f1c','#2b4420',.7)
+   group(()=>{
+    ctx.scale(cupScale,cupScale)
+    oval(0,.2,7.05,3.65,'#f6f2d7','#45722c',1)
+    oval(0,.05,5.8,2.5,'#111f1c','#2b4420',.7)
+   })
   }
-  // Keep the cup and the clickable target at their original size.
+  // Pole size is independent of the cup and the clickable target.
   if(number)ctx.scale(.86,.86)
   line(.45,-1,.45,-pole,'#10251c',4.25)
   line(0,-1,0,-pole,'#fffbdc',2.45)
@@ -3909,10 +3953,9 @@ function pairCamera(flights){
  }
  const cy=topH+courseH*lerp(.71,.5,f)
  const followCam=camAt(box.mid,0,z,l.cx,cy)
- // Once both balls stop, glide across to make room for the choice panel.
- // On the first partner's turn we go straight to the next golfer instead.
+ // Only move aside if a choice panel will actually appear.
  const rest=ms+580-flightEnd()
- if(rest<=0||person().cpu||flights.length!==G.pending.length||flights.some(t=>t.outcome.holed))return followCam
+ if(rest<=0||person().cpu||flights.length!==G.pending.length||flights.some(t=>t.outcome.holed)||closestScramble(flights))return followCam
  const target=choiceCamera(flights),focal=box.mid
  const at=toScreen(focal,followCam),to=toScreen(focal,target)
  const s=smooth(rest/550),center=mix(at,to,s)
@@ -3975,11 +4018,11 @@ function puttAnimation(o){
  return {pt:C.pin,done:true,cur:o.putts}
 }
 function cupWell(x,y,r){
- oval(x+1,y+1.4,r+1.4,r*.73,'#45692d66')
- oval(x,y,r+1.1,r*.72,'#faf5d8','#435d28',.95)
+ oval(x+cupScale,y+1.4*cupScale,r+1.4*cupScale,r*.73,'#45692d66')
+ oval(x,y,r+1.1*cupScale,r*.72,'#faf5d8','#435d28',.95*cupScale)
  oval(x,y,r,r*.63,vertical(y-r*.65,r*1.24,'#647362','#22392c','#08120f'))
  oval(x,y+r*.15,r*.92,r*.45,'#0d1817')
- ctx.beginPath();ctx.ellipse(x,y,r+.3,r*.69,0,.2,PI-.2);stroke('#fffdec',1.45)
+ ctx.beginPath();ctx.ellipse(x,y,r+.3*cupScale,r*.69,0,.2,PI-.2);stroke('#fffdec',1.45*cupScale)
 }
 function greenCup(cam,pin,phase){
  const putting=phase==='result'&&(visiblePutts()||G.resolved.outcome.holed)
@@ -4000,7 +4043,7 @@ function greenCup(cam,pin,phase){
   flag(x,y-raised*46,size,G.wind,C.map.id,true)
  })
 }
-function cupSize(cam){return clamp(cam.z*.65,fullHole?4.6:6,10.5)}
+function cupSize(cam){return cupScale*clamp(cam.z*.65,fullHole?4.6:6,10.5)}
 function spinningBall(x,y,rotation,r=3){
  ball(x,y,r*2)
  dot(x+cos(rotation)*r*.66,y+sin(rotation)*r*.5,r*.21,'#456893')
@@ -6118,13 +6161,13 @@ function help(){
    ['Set the power','Drag the left meter up for more power. Normally the ring shows full range. If a wedge would go long, click the flag or press F to center the ring on the cup at +20% spread.'],
    ['Read the ring','The blue ring is half the gray ring’s radius. At full power, 45% finish inside blue and 55% between the rings before wind or obstacles. Less power favors the center. The red needle points downwind.'],
    ['Check the lie','Rough takes 20% off your distance and adds 20% to your spread. Sand changes both by 40%. Reid ignores both penalties. Pavement can send a landing ball high and sideways.']],
-  [['On the green','Inside 0.95 yard the ball is holed. Inside the ring you get one putt. Anywhere else on the green takes two. The group putts after everyone reaches the green. The farthest ball goes first.'],
+  [['On the green',`The ball drops within ${cupRadius} yard of the pin. Inside the ring you get one putt. Elsewhere on the green you get two. Once everyone reaches the green, the farthest ball putts first.`],
    ['Extra reach','The usual one-putt ring extends 10 feet from the cup. Casey gets 15 feet. Gimme doubles your ring for one shot.'],
    ['Out of bounds','Water and land beyond the wall cost two strokes plus the swing. Replay from the same spot. Low shots bounce off buildings. Hit a tree or building and you can clear it on your next swing.'],
    ['Scorecard','A circle means below par and a box means above. E is even. If still off the green at par plus five, pick up. Lowest total wins. Equal totals tie.']],
   [['Focus and cards','Draw five cards and start with three Focus. Play cards before the swing. Undo restores Focus and your previous hand. Unused cards go to the discard pile after a swing.'],
    ['Plan a recovery','Mulligan restores the last lie and score with the current hand. Road Soda grants Focus and leaves the deck until the next hole. Lock In draws three. Click one card to return it.'],
-   ['Special cards','Breakfast Ball sends two balls at once. Pick either. Warmup helps your next swing, even on the next tee. Foot Wedge moves the ball 10 yards. Drag to pick a spot and confirm.'],
+   ['Special cards','Breakfast Ball launches two balls. If both finish on the green, the closer one counts. Otherwise, choose either. Warmup boosts your next swing. Foot Wedge moves the ball 10 yards.'],
    ['Computer golfers','You tee off first on each hole. Golfers take one swing each in order until everyone finishes. On the green, wait for the rest of the group. Click Speed during a computer turn to fast-forward.']],
   [['Aim and hit','Click or drag to aim. Left and right arrows turn. Hold Shift for small changes. R resets the line. Use A and D to set power, then Space or Enter to swing or advance.'],
    ['Clubs and cards','Q and E cycle clubs. Number keys play a card, return one to the deck, or choose a ball. Z undoes a card. B opens the card book.'],
@@ -6294,7 +6337,7 @@ const tips=[
  'Switch clubs to see how far each reaches. The gray ring shows the full shot in still air. The blue ring marks half its radius.'],
  ['Aim and swing','Click or drag on the grass to aim. Your golfer turns with the shot. During a round, use the left and right arrows for small adjustments.',
  'Drag the power handle on the left. At half power, the shot travels half as far and has half the spread. The rings stay at full distance so you can judge the swing by eye.',
- 'Hit a full drive, then lower the power and swing again. Watch where the ball lands relative to the rings.'],
+ 'Try a full drive, then a softer one. Roll varies on each shot. Greens roll fastest, then fairways. Rough slows the ball down.'],
  ['Read the wind','The red compass needle, leaves and flag show which way the wind pushes the ball. Only the airborne part of the shot drifts.',
  'The rings leave wind out. At full power, 45% of clear shots fall inside the blue ring and 55% between blue and gray. Lighter swings favor the center.',
  'This wind blows right. Aim a little left of the fairway and watch where your drive finishes.'],
@@ -6302,13 +6345,13 @@ const tips=[
  'That help costs 20% more spread than a hand-set shot of the same distance. Wind still counts. Click the flag again or adjust power to take control.',
  'You’re 24 yards out. Click the flag, then try the shot. In a round, F also switches pin aiming on and off.'],
  ['Use your hand','Each swing starts with five cards and three Focus. The number on a card is its cost. Play a card before swinging. Undo gives its Focus back.',
- 'A Hop adds 20 yards after landing. Scramble launches an extra ball at the same time. Keep either one. Exile removes a card for the hole. Mulligan replays the last shot with your current hand.',
+ 'Hop adds 20 yards. Scramble fires two balls. If both finish on the green, the closer one counts. Exile removes a card for the hole. Mulligan replays the shot with your current hand.',
  'Try combining distance and accuracy. In the game, hover to read a card. After the swing, draw a fresh hand.'],
  ['Stay in bounds','Aim for the striped fairway. Rough costs 20% of your distance and adds 20% spread. In a bunker both changes are 40%. A landing on a cart path can kick high and sideways.',
  'You can play from the rough between holes. Only your green starts putting. Water and ground past the outer stone wall cost two strokes. Replay from the same spot.',
  'Trees stop low shots. Roofs deflect them. Your next swing can pass through the obstacle you hit. You can also skip across water.'],
  ['Putting and par','On the green, the group waits for everyone to arrive or finish. The farthest ball putts first. Inside the small ring you take one automatic putt. Farther away you take two.',
- 'The normal ring reaches 10 feet. Casey gets 15 feet. Gimme doubles the radius. A finish within 0.95 yard drops straight in.',
+ `The normal ring reaches 10 feet. Casey gets 15 feet. Gimme doubles the radius. The ball drops if it rolls within ${cupRadius} yard of the pin.`,
  'Try different distances. Par is the target for each hole. One under is a birdie, one over is a bogey and E means even.'],
  ['Play a round','Choose Tournament for a solo round, Local versus to share the controls, or Computer match to play up to three opponents.',
  'Play all 18 holes or choose the front or back nine. You tee off first. Take one swing each in order.',
@@ -6360,7 +6403,7 @@ function demoDrag(p){
 function demoHit(){
  const d=lesson,o=demoInput(),st=d.c.stats(o),r=prng(d)
  const [x,y]=spreadPoint(r(),r()*TAU,st.strength)
- d.result=d.c.shot(o,x,y);d.hit=now
+ d.result=d.c.shot(o,x,y,r);d.hit=now
  tone(544,.08,.025,230);dirty=true
 }
 function demoLabel(text,x,y){
@@ -6391,7 +6434,7 @@ function demoRange(x,y){
    ball(where.x,where.y,11)
    demoLabel(d.yards+' ft',where.x+43,where.y)
    demoLabel(one+' ft ring',p.x,p.y-max(92,r+20))
-   demoLabel(d.yards<=one?'One putt':'Two putts',242,440)
+   demoLabel(['In the cup!','One putt','Two putts'][autoPutts(d.yards/3,one)],242,440)
    return
   }
   flag(p.x,p.y,.86,wind.mph?wind:null,c.map.id)
@@ -8827,6 +8870,10 @@ function resume(){
  if(G.last?.putts>2)G.last.putts=2
  view='game';cfg={mode:G.mode,nine:G.nine,roster:members(),style:G.players[1]?.style||3,caddie:G.caddie,hole:C.map.id}
  scorePage=G.index>=9?1:0
+ if(G.phase==='choose'){
+  const closest=closestScramble(G.choices)
+  if(closest){commitShot(closest);syncEvents()}
+ }
  if(G.phase==='aim'){aiReady=!!G.planned;waiting=aiReady?max(1,(G.fireAt||0)-1500):1}
  if(G.phase==='score')elapsed=1500
  if(G.phase==='swing')lastCam=null
