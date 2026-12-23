@@ -1,16 +1,18 @@
 # Dad’s Christmas Open
 
-**[Download the game for offline play (.zip)](https://github.com/jayjohnson1372-dot/Dad-s-Christmas-Open/archive/refs/heads/main.zip)**
+**[Download the Mac app](https://github.com/jayjohnson1372-dot/Dad-s-Christmas-Open/raw/refs/heads/main/Dads-Christmas-Open-Mac.zip)** for macOS 13 or later. Unzip it and open **Dad’s Christmas Open**. This universal build is locally signed and hasn’t been notarized by Apple.
 
-Unzip the download, open the extracted folder, and double-click **index.html**. Everything runs in your browser, including the cutscene and music. You can play without an internet connection.
+**[Download for browser play](https://github.com/jayjohnson1372-dot/Dad-s-Christmas-Open/archive/refs/heads/main.zip)** and open **index.html** in the extracted folder. Both versions work offline.
 
 ## Christmas morning
 
-Dad unwraps his gift, Casey takes charge of navigation, and the four of you head to the Gray Course. The three-minute intro plays each time you open the game. Click once if your browser needs permission to play sound. Press **Space** to pause or **Esc** to skip.
+Choose **Start Game** or press **Enter** on the Christmas title screen. Dad unwraps his gift, Casey takes charge of navigation, and the four of you head to the Gray Course. Press **Space** to pause the three-minute intro or **Esc** to skip to the first tee.
+
+If you have a saved round, choose **Resume** to go straight to your saved hole. The Mac app and browser keep separate saves.
 
 ## On the first tee
 
-You start as Dad or the last golfer you picked. The other three golfers play automatically. Choose **Clubhouse** before your first swing to change golfers or set up a different game. If you have a saved round in this browser, **Resume** takes you back to it.
+You start as Dad or the last golfer you picked. The other three golfers play automatically. Choose **Clubhouse** before your first swing to change golfers or set up a different game.
 
 Four short tips appear on your first visit. Try the highlighted controls or click **Next**. **Skip tips** takes you straight to play.
 
@@ -18,7 +20,7 @@ Four short tips appear on your first visit. Try the highlighted controls or clic
 - For the full tutorial, press **T**.
 - When you’re ready to hit, click **Swing** or press **Space**.
 
-To keep playing a saved round, reopen the same extracted file in the same browser with local storage enabled.
+To keep playing a saved round in a browser, reopen the same extracted file in the same browser with local storage enabled.
 
 ## Two cards to try
 
