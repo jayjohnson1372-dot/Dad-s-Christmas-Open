@@ -163,8 +163,8 @@ function strokeGround(data,pts,offset,value){
 
  // Practice targets are never scored as a numbered hole.
  paint(club.range.map(club.chart),1)
- paint(club.putting.map(club.chart),4)
- paint(club.chipping.map(club.chart),4)
+ paint(club.putting.map(club.chart),16)
+ paint(club.chipping.map(club.chart),16)
  for(const p of club.sand)paint(p.map(club.chart),8)
  for(const p of club.tees)paint(p.map(club.chart),3)
  paint(club.lot.map(club.chart),7)
@@ -185,11 +185,12 @@ function strokeGround(data,pts,offset,value){
   paint(a.tee,3)
   if(a.bridge)outline(a.bridge,m.bridge[4]*s/2,10)
  }
- function at(x,y,n=0){
+ function at(x,y,n=0,rolling=false){
   if(!inside(x,y))return 'Beyond'
   const code=land[round((y-y0)*grid)*TW+round((x-x0)*grid)]
-  // A different putting surface is recoverable, never a finish at the wrong cup.
-  return code>16?(code===n+16?'Green':'Fringe'):lies[code]
+  // All greens roll alike, but only the active hole can award a putt.
+  if(code>=16)return rolling||(n>0&&code===n+16)?'Green':'Fringe'
+  return lies[code]
  }
  return terrainMap={seventh:HOLES[6],at}
 }
@@ -333,7 +334,7 @@ function course(number){
  const ground=courseGround(),plan=m.coursePlan
  const ra=plan.k*cos(plan.angle),rb=plan.k*sin(plan.angle)
  const dx0=plan.tx-ra*tee.x+rb*tee.y,dy0=plan.ty-rb*tee.x-ra*tee.y
- function lie(p){return ground.at(dx0+ra*p.x-rb*p.y,dy0+rb*p.x+ra*p.y,m.id)}
+ function lie(p,rolling=false){return ground.at(dx0+ra*p.x-rb*p.y,dy0+rb*p.x+ra*p.y,m.id,rolling===true)}
  const closed=coords=>smoothPath(coords.map(point),true)
  const boundary=m.outer?m.outer.map(([x,y])=>({x,y})):closed(m.edges),lakes=m.lakes.map(closed),sand=m.traps.map(closed)
  const extras=m.extras.map(closed),fringe=clamp(s*5,1,2.5)
@@ -521,7 +522,7 @@ function arcClock(arc){
  return ((1+k)-sqrt((1+k)**2-4*k*arc.end))/(2*k)
 }
 function legDuration(arc,st){
- const time=arc.phase==='pavement'?clamp(.21+.26*sqrt(arc.apex)+arc.D*.005,.38,1.15):arc.phase==='rebound'?clamp(.23+sqrt(arc.startHeight||0)*.127+arc.D*.012,.29,1.38):arc.phase==='roll'?clamp(.20+.326*sqrt(arc.D)*(arc.pace??1),.17,1.54):arc.phase==='hop'?.63:
+ const time=arc.phase==='pavement'?clamp(.21+.26*sqrt(arc.apex)+arc.D*.005,.38,1.15):arc.phase==='rebound'?clamp(.23+sqrt(arc.startHeight||0)*.127+arc.D*.012,.29,1.38):arc.phase==='roll'?clamp(.20+.326*sqrt(arc.D)*(arc.pace??1),.17,2.1):arc.phase==='hop'?.63:
    .18+1.54*sqrt(max(0,st.peak)/37)+.68*sqrt(arc.D/200)
  return max(.02,time*arcClock(arc))
 }
@@ -562,7 +563,7 @@ function boardPos(o,t,st){
   // A crosswind builds during flight. Its contribution never enters the still-air preview.
   const drift=travel/200*(.94+peak/110),wx=wind.x*drift,wy=wind.y*drift
   const base=offset(from,direction,travel),goal={x:base.x+wx,y:base.y+wy}
-  // Total yardage still includes the roll. A lower launch speed leaves less
+  // Stock yardage includes fairway roll. A lower launch speed leaves less
   // energy for the bounce, even on a firm green.
   const roll=fx.hops?0:min(k.roll*sqrt(strength),travel*.16)
   return {from,club,who,strength,pinAim:!!lock,travel,peak,range,base,radius,maxRadius,goal,bend:{x:wx*.72,y:wy*.72},a,roll,liePenalty:pen,l,hops:fx.hops,freeTree:o.freeTree??-1,alsoFree:o.alsoFree??null,skips:0,waterHop:+(style===3),echo:fx.echo+ +(caddie===1&&!strokes&&!club),one:puttLimit(who,fx)}
@@ -600,25 +601,26 @@ function pointOnArc(arc,t){
  return {x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y),height:arcAltitude(arc,a.s+u*(b.s-a.s))}
 }
 
- // Spend kinetic energy along the actual line of roll. Turf resistance
-// changes at the fringe and rough. Sand and hazards end the roll at entry.
+ // D measures the ball's remaining energy in yards of fairway roll.
+// Spend it a turf cell at a time so a ball can run onto or off a green.
 function rollTrack(a,b,cup){
  const D=dist(a,b)
  if(D<1e-7)return {to:b,pace:0}
  const dx=(b.x-a.x)/D,dy=(b.y-a.y)/D
  const at=s=>({x:a.x+s*dx,y:a.y+s*dy})
- const near=clamp((cup.x-a.x)*dx+(cup.y-a.y)*dy,0,D)
- const catchAt=dist(cup,at(near))<=cupRadius?near:Infinity
- let remaining=D,s=0
- for(let k=0;k<80&&s<D&&remaining>1e-6;k++){
-  const step=min(.36,D-s),l=lie(at(s+step))
-  if(l==='Sand'||l==='Water'||l==='Beyond'){s+=step;break}
-  const drag=l==='Rough'?2.5:l==='Fringe'?1.35:1
-  s+=min(step,remaining/drag)
+ let remaining=D,length=0
+ while(remaining>1e-8){
+  const turf=lie(at(length),true)
+  if(turf==='Sand'||turf==='Water'||turf==='Beyond')break
+  const drag=turf==='Green'?2/3:turf==='Rough'?2.5:turf==='Fringe'?1.35:1
+  const step=min(.25,remaining/drag)
+  length+=step
   remaining-=step*drag
  }
- const length=s
- return {to:length>=D-1e-6?b:at(length),pace:sqrt(length/D),stop:catchAt<=length?catchAt/(length||1):1}
+ // Check the entire run, including the extra distance on fast grass.
+ const near=clamp((cup.x-a.x)*dx+(cup.y-a.y)*dy,0,length)
+ const stop=length>0&&dist(cup,at(near))<=cupRadius?near/length:1
+ return {to:Math.abs(length-D)<1e-7?b:at(length),pace:sqrt(length/D),stop}
 }
 function landing(st,u,v,practiceCup=null){
  const targetCup=practiceCup||pin
