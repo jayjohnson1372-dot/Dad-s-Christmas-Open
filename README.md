@@ -6,9 +6,11 @@
 
 ## Christmas morning
 
-Blink-182’s “Not Another Christmas Song” plays on the title screen only. If your browser waits for a click, select **Play title music** at the top right. Once you start or resume a round, soft sleigh bells play in the background. Use the speaker button to mute or restore sound.
+The title screen plays blink-182’s “Not Another Christmas Song.” If your browser waits for a click, select **Play title music** at the top right.
 
-Choose **Start Game** or press **Enter** on the Christmas title screen. Dad unwraps his gift, Casey takes charge of navigation, and the four of you head to the Gray Course. Press **Space** to pause the three-minute intro or **Esc** to skip to the first tee.
+Choose **Start Game** or press **Enter**. The title song fades into a quiet Christmas instrumental as Dad opens his gift. The boys take him to the Gray Course, with Casey in charge of navigation. The opening lasts 4 minutes and 7 seconds.
+
+Use **Space** to pause, the arrow keys to revisit a line, or **Esc** to skip to the first tee. The speaker button mutes or restores sound. The instrumental also plays during lunch and the drive home. During golf you’ll hear the sounds of the course.
 
 If you have a saved round, choose **Resume** to go straight to your saved hole. The Mac app and browser keep separate saves.
 
