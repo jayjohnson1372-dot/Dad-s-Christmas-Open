@@ -6,7 +6,7 @@
 
 ## Christmas morning
 
-The title screen plays blink-182’s “Not Another Christmas Song.” If the room is quiet, select **Play title music** at the top right. The speaker button controls sound throughout the game.
+Blink-182’s “Not Another Christmas Song” plays on the title screen only. If your browser waits for a click, select **Play title music** at the top right. Once you start or resume a round, soft sleigh bells play in the background. Use the speaker button to mute or restore sound.
 
 Choose **Start Game** or press **Enter** on the Christmas title screen. Dad unwraps his gift, Casey takes charge of navigation, and the four of you head to the Gray Course. Press **Space** to pause the three-minute intro or **Esc** to skip to the first tee.
 
